@@ -8,9 +8,10 @@ export const finishPropertyEdit = (root: HTMLElement) => {
         input.blur();
 };
 export const showPreview = (view: MarkdownView, target: HTMLElement) => {
+    const file = view.file;
     let hidden = false;
     const reveal = () => {
-        if (view.getMode() !== 'source' || target.style.display !== 'none')
+        if (view.getMode() !== 'source' || view.file !== file || target.style.display !== 'none')
             return;
         hidden = true;
         target.style.removeProperty('display');
@@ -36,6 +37,10 @@ export const mountProperties = (view: MarkdownView, source: HTMLElement, preview
     const updateTitle = () => {
         if (!header)
             return;
+        if (view.getMode() !== 'source' || view.file !== file || header.parentElement !== sizer) {
+            header.classList.remove('dv-show-title');
+            return;
+        }
         const onlyPanel = !!panel && header.childElementCount === 1 && header.firstElementChild === panel;
         header.classList.toggle('dv-show-title', !header.hasChildNodes() || onlyPanel);
     };
