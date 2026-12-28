@@ -15,7 +15,7 @@ const temp = mkdtempSync(join(tmpdir(), 'Dual View check '));
 try {
     buildSync({ entryPoints: ['tests/marker.mjs'], bundle: true, platform: 'browser', outfile: join(temp, 'test.js') });
     const page = join(temp, 'index.html');
-    writeFileSync(page, '<!doctype html><html><body><script src="./test.js"></script></body></html>');
+    writeFileSync(page, '<!doctype html><html><head><link rel="stylesheet" href="./test.css"></head><body><script src="./test.js"></script></body></html>');
     const result = execFileSync(browser, [
         '--headless', '--no-first-run', '--disable-background-networking', '--disable-extensions',
         '--disable-sync', '--use-mock-keychain', '--user-data-dir=' + join(temp, 'profile'),
@@ -23,7 +23,7 @@ try {
     ], { timeout: 30000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     if (!result.includes('<body>DV_CHECK_PASS</body>'))
         throw new Error(result.slice(-420));
-    console.log('PASS: preview click, selection, focus, metadata edits and source edits');
+    console.log('PASS: preview visibility, title, property remount, mode cleanup, preview click, selection, focus, metadata edits and source edits');
 }
 finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 });

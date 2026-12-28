@@ -58,7 +58,7 @@
 }
 .view-content.dv-split > .dv-preview {
   grid-column: 3;
-  display: block !important;
+  display: block;
 }
 .view-content.dv-split > .dv-editor .cm-content > .cm-line.dv-located {
   background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
@@ -97,7 +97,7 @@
   cursor: col-resize;
   user-select: none;
 }
-.show-inline-title > .dv-split > .dv-preview > .markdown-preview-view > .markdown-preview-sizer > .mod-header:is(:empty, :has(> .dv-properties:only-child))::before {
+.show-inline-title > .dv-split > .dv-preview > .markdown-preview-view > .markdown-preview-sizer > .mod-header.dv-show-title::before {
   content: var(--dv-title);
   display: block;
   overflow-wrap: anywhere;

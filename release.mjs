@@ -14,7 +14,7 @@ const clean = (file, text) => {
     return printer.printFile(source);
 };
 const files = readdirSync('src').filter(name => name.endsWith('.ts')).map(name => join('src', name));
-for (const file of [...files, 'release.mjs', 'tests/browser.mjs', 'tests/marker.mjs']) {
+for (const file of [...files, 'release.mjs', 'tests/browser.mjs', 'tests/marker.mjs', 'tests/preview.mjs']) {
     const stripped = clean(file, readFileSync(file, 'utf8'));
     if (clean(file, stripped) !== stripped)
         throw new Error('发布副本复检失败 ' + file);

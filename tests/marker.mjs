@@ -1,7 +1,9 @@
+import { testPreview } from './preview.mjs';
 import { EditorView } from '@codemirror/view';
 import { locatedLine, markSourceLine } from '../src/marker';
 import { trackSection, locateSource } from '../src/locate';
 const run = async () => {
+    await testPreview();
     const code = document.createElement('div');
     const preview = document.createElement('div');
     preview.tabIndex = 0;

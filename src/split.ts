@@ -3,7 +3,7 @@ import type { Messages } from './i18n';
 import { locateSource } from './locate';
 import { markSourceLine } from './marker';
 import { clampWidth, type Options } from './options';
-import { mountProperties } from './properties';
+import { mountProperties, showPreview } from './properties';
 import { ScrollLink } from './scroll';
 export class Split {
     private readonly root: HTMLElement;
@@ -13,6 +13,7 @@ export class Split {
     private readonly link: ScrollLink;
     private readonly controller = new AbortController();
     private readonly observer: ResizeObserver;
+    private readonly restorePreview: () => void;
     private readonly clearProperties?: () => void;
     private timer = 0;
     private width: number;
@@ -57,6 +58,7 @@ export class Split {
         }, { signal: this.controller.signal });
         this.observer = new ResizeObserver(() => this.link.followEditor());
         this.observer.observe(preview);
+        this.restorePreview = showPreview(view, target);
         try {
             this.render(true);
             this.clearProperties = mountProperties(view, source, preview);
@@ -149,6 +151,7 @@ export class Split {
         this.root.win.clearTimeout(this.timer);
         this.controller.abort();
         this.observer.disconnect();
+        this.restorePreview();
         this.clearProperties?.();
         this.link.close();
         this.root.classList.remove('dv-split', 'is-dragging');
