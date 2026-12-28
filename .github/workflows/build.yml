@@ -1,0 +1,72 @@
+name: Build and verify Dual View
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dual-view-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test and package on macOS
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run build
+      - run: node --check main.js
+      - run: pnpm test
+      - name: Check plugin files and metadata
+        shell: bash
+        run: |
+          node <<'NODE'
+          const assert = require("node:assert/strict")
+          const fs = require("node:fs")
+          const manifest = require("./manifest.json")
+          assert.equal(manifest.id, "dual-view")
+          assert.equal(manifest.version, require("./package.json").version)
+          assert.equal(manifest.minAppVersion, require("./versions.json")[manifest.version])
+          if (process.env.GITHUB_REF_TYPE === "tag") assert.equal(process.env.GITHUB_REF_NAME, manifest.version)
+          for (const file of ["main.js", "styles.css", "LICENSE", "README.md", "README.zh-CN.md"]) {
+            assert.ok(fs.statSync(file).size > 0)
+          }
+          NODE
+      - name: Compare builds and check archives
+        run: |
+          pnpm run package
+          cmp main.js dist/dual-view/main.js
+          unzip -t dist/dual-view.zip
+          unzip -t dist/dual-view-source.zip
+          unzip -q dist/dual-view-source.zip -d "$RUNNER_TEMP/verify"
+          cmp .github/workflows/build.yml "$RUNNER_TEMP/verify/obsidian-dual-view/.github/workflows/build.yml"
+      - name: Keep install ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: dist/dual-view.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep source ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: dist/dual-view-source.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

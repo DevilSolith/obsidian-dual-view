@@ -1,0 +1,29 @@
+{
+  "name": "obsidian-dual-view",
+  "version": "0.4.2",
+  "private": true,
+  "author": "Devil",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --external:obsidian --external:@codemirror/state --external:@codemirror/view --format=cjs --minify-whitespace --legal-comments=none --platform=browser --target=es2022 --outfile=main.js",
+    "package": "sh build.sh",
+    "test": "node tests/browser.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.20.2",
+    "typescript": "5.9.3"
+  },
+  "packageManager": "pnpm@10.27.0",
+  "peerDependencies": {
+    "@codemirror/state": "^6.0.0",
+    "@codemirror/view": "^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@codemirror/state": {
+      "optional": true
+    },
+    "@codemirror/view": {
+      "optional": true
+    }
+  }
+}
