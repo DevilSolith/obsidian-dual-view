@@ -9,15 +9,33 @@ export class ScrollLink {
         side: HTMLElement;
         top: number;
     };
+    private paused = false;
     private retries = 0;
     private deadline = 0;
     private readonly dispose = new AbortController();
     constructor(private view: MarkdownView, private editor: HTMLElement, private preview: HTMLElement, private enabled: () => boolean) {
         this.clock = editor.win;
         const signal = this.dispose.signal;
+        const release = () => { this.paused = false; };
+        this.clock.addEventListener('blur', release, { signal });
+        this.clock.addEventListener('keyup', event => {
+            if (event.key === 'Alt')
+                release();
+        }, { capture: true, signal });
         for (const side of [editor, preview]) {
             for (const name of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
-                side.addEventListener(name, () => this.takeOver(side), { signal, capture: true, passive: true });
+                side.addEventListener(name, event => {
+                    if (name === 'wheel' && (event as WheelEvent).altKey) {
+                        this.cancel();
+                        this.applied = undefined;
+                        this.paused = true;
+                        return;
+                    }
+                    if (name === 'keydown' && (event as KeyboardEvent).key === 'Alt')
+                        return;
+                    this.paused = false;
+                    this.takeOver(side);
+                }, { signal, capture: true, passive: true });
             }
             side.addEventListener('scroll', () => {
                 if (this.applied?.side === side) {
@@ -63,7 +81,7 @@ export class ScrollLink {
             && this.editor.isShown() && this.preview.isShown();
     }
     private align(side: HTMLElement) {
-        if (!this.enabled() || this.dispose.signal.aborted)
+        if (this.paused || !this.enabled() || this.dispose.signal.aborted)
             return;
         this.retries = 0;
         this.deadline = Date.now() + 3500;

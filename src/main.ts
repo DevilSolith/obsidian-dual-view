@@ -1,9 +1,12 @@
-import { App, getLanguage, MarkdownView, Notice, Plugin, PluginSettingTab, type SettingDefinitionItem, type WorkspaceLeaf } from 'obsidian';
+import { App, getLanguage, MarkdownView, Notice, Plugin, PluginSettingTab, type SettingDefinition, type SettingDefinitionItem, type WorkspaceLeaf } from 'obsidian';
 import { messagesFor } from './i18n';
 import { trackSection } from './locate';
 import { locatedLine } from './marker';
-import { isMode, modes, parseOptions } from './options';
+import { LayoutHistory, mergeLayout } from './layout';
+import { defaults, isExcluded, isMode, modes, noteOverrides, parseOptions, ranges, type Options } from './options';
 import { NoteTab, type TabState } from './tab';
+const historyKey = 'dual-view:layouts';
+const actions = ['reversed', 'stacked', 'sync', 'focus', 'typewriter', 'single'] as const;
 const sessionKey = 'dual-view:tabs';
 const leafKey = (leaf: WorkspaceLeaf) => 'id' in leaf && typeof leaf.id === 'string' ? leaf.id : undefined;
 const validTab = (item: unknown): item is TabState => {
@@ -27,12 +30,14 @@ export default class DualView extends Plugin {
     private pending = Promise.resolve();
     private stopped = false;
     private quitting = false;
+    private history!: LayoutHistory;
     async onload() {
         this.stopped = false;
         this.quitting = false;
         this.options = parseOptions(await this.loadData());
         if (this.stopped)
             return;
+        this.history = new LayoutHistory(this.options.byNote ? this.app.loadLocalStorage(historyKey) : null, value => this.app.saveLocalStorage(historyKey, value));
         this.registerEditorExtension(locatedLine);
         this.registerMarkdownPostProcessor(trackSection);
         const preferences = new Preferences(this.app, this);
@@ -46,6 +51,8 @@ export default class DualView extends Plugin {
             this.messages = messages;
             for (const mode of modes)
                 this.removeCommand('switch-' + mode);
+            for (const action of actions)
+                this.removeCommand('toggle-' + action);
             this.registerModeCommands();
             for (const tab of this.tabs.values())
                 tab.localize(messages);
@@ -54,7 +61,11 @@ export default class DualView extends Plugin {
         languageObserver.observe(root, { attributes: true, attributeFilter: ['lang'] });
         this.register(() => languageObserver.disconnect());
         const space = this.app.workspace;
-        this.registerEvent(space.on('quit', () => { this.quitting = true; }));
+        this.registerEvent(space.on('quit', () => {
+            this.quitting = true;
+            for (const tab of this.tabs.values())
+                tab.rememberLayout();
+        }));
         space.onLayoutReady(() => {
             if (this.stopped)
                 return;
@@ -66,7 +77,9 @@ export default class DualView extends Plugin {
                         this.sessions.set(leaf, state);
                 }
             }
-            this.registerEvent(this.app.vault.on('rename', file => {
+            this.registerEvent(this.app.vault.on('delete', file => this.history.move(file.path)));
+            this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+                this.history.move(oldPath, file.path);
                 for (const tab of this.tabs.values()) {
                     if (file === tab.file)
                         tab.updateTitle();
@@ -88,6 +101,24 @@ export default class DualView extends Plugin {
         });
     }
     private registerModeCommands() {
+        for (const key of actions) {
+            this.addCommand({
+                id: 'toggle-' + key, name: this.messages.actions[key],
+                checkCallback: checking => {
+                    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+                    const tab = view && this.tabs.get(view);
+                    if (!tab)
+                        return false;
+                    if (!checking) {
+                        if (key === 'single')
+                            tab.toggleSingle();
+                        else
+                            this.change(key, !this.options[key]);
+                    }
+                    return true;
+                },
+            });
+        }
         for (const mode of modes) {
             this.addCommand({
                 id: 'switch-' + mode, name: this.messages.commands[mode],
@@ -134,12 +165,12 @@ export default class DualView extends Plugin {
                 tab.close(true);
             }
             else {
-                const state = this.sessions.get(view.leaf);
-                if (state) {
-                    state.mode = this.options.mode;
-                    state.width = this.options.width;
-                }
                 tab.close();
+                const previous = this.sessions.get(view.leaf);
+                if (previous) {
+                    previous.mode = this.options.mode;
+                    previous.width = this.options.width;
+                }
             }
         }
         if (changed)
@@ -152,8 +183,20 @@ export default class DualView extends Plugin {
                 width: this.options.width,
                 initial: { mode: view.getMode(), source: view.getState().source === true },
             };
+            const file = view.file;
+            if (!file)
+                continue;
+            const local = this.options.byNote ? this.history.get(file.path) : undefined;
+            const overrides = noteOverrides(this.options.overrides ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined);
+            const excluded = isExcluded(file.path, this.options.excluded);
+            state.mode = excluded ? 'edit' : overrides.mode ?? local?.mode ?? state.mode;
+            state.width = overrides.width ?? local?.width ?? state.width;
             this.sessions.set(view.leaf, state);
-            const tab = new NoteTab(view, this.options, this.save, state, this.saveSession, this.messages);
+            const tab = new NoteTab(view, this.options, this.save, state, this.saveSession, this.messages, (layout, manualMode, manualWidth) => {
+                if (excluded || this.app.vault.getAbstractFileByPath(file.path) !== file)
+                    return;
+                this.history.set(file.path, mergeLayout(layout, this.history.get(file.path), overrides, manualMode, manualWidth));
+            }, overrides.sync, local?.line);
             this.tabs.set(view, tab);
             tab.start();
         }
@@ -173,6 +216,20 @@ export default class DualView extends Plugin {
             new Notice(this.messages.saveFailed);
         });
     };
+    change(key: keyof Options, value: unknown) {
+        if (key === 'mode' && !isMode(value))
+            return;
+        if (typeof value !== typeof defaults[key])
+            return;
+        if (typeof value === 'number' && !Number.isFinite(value))
+            return;
+        Object.assign(this.options, parseOptions({ ...this.options, [key]: value }));
+        if (key === 'byNote' && !this.options.byNote)
+            this.history.clear();
+        for (const tab of this.tabs.values())
+            tab.configure(key === 'width');
+        this.save();
+    }
     resetWidths() {
         this.options.width = 50;
         for (const state of this.sessions.values())
@@ -196,37 +253,50 @@ class Preferences extends PluginSettingTab {
     constructor(app: App, private plugin: DualView) { super(app, plugin); }
     getSettingDefinitions(): SettingDefinitionItem[] {
         const { messages } = this.plugin;
+        const toggle = (key: keyof typeof messages.toggles): SettingDefinition => ({
+            name: messages.toggles[key][0], desc: messages.toggles[key][1], control: { type: 'toggle', key },
+        });
+        const slider = (key: keyof typeof messages.sliders): SettingDefinition => ({
+            name: messages.sliders[key][0], desc: messages.sliders[key][1],
+            control: { type: 'slider', key, min: ranges[key][0], max: ranges[key][1], step: ranges[key][2] },
+        });
         return [
             { name: messages.defaultView, desc: messages.defaultDesc,
                 control: { type: 'dropdown', key: 'mode', options: messages.modes } },
             { name: messages.remember, desc: messages.rememberDesc,
                 control: { type: 'toggle', key: 'remember' } },
-            { name: messages.sync, desc: messages.syncDesc,
-                control: { type: 'toggle', key: 'sync' } },
-            { name: messages.delay, desc: messages.delayDesc,
-                control: { type: 'slider', key: 'delay', min: 0, max: 500, step: 10 } },
-            { name: messages.divider, desc: messages.dividerDesc,
-                render: setting => {
-                    setting.addButton(button => button.setButtonText(messages.reset).onClick(() => this.plugin.resetWidths()));
-                } },
+            { type: 'group', id: 'navigation', heading: messages.groups[0], items: [
+                    { name: messages.sync, desc: messages.syncDesc, control: { type: 'toggle', key: 'sync' } },
+                    toggle('highlight'), toggle('selection'), toggle('focus'), toggle('typewriter'),
+                ] },
+            { type: 'group', id: 'layout', heading: messages.groups[1], items: [
+                    toggle('stacked'), toggle('reversed'), toggle('collapse'), slider('threshold'), slider('width'),
+                    { name: messages.divider, desc: messages.dividerDesc,
+                        render: setting => {
+                            setting.addButton(button => button.setButtonText(messages.reset).onClick(() => {
+                                this.plugin.resetWidths();
+                                this.update();
+                            }));
+                        },
+                    },
+                ] },
+            { type: 'group', id: 'preview', heading: messages.groups[2], items: [
+                    slider('font'), slider('spacing'), slider('measure'), toggle('hideProperties'),
+                    { name: messages.delay, desc: messages.delayDesc,
+                        control: { type: 'slider', key: 'delay', min: 0, max: 500, step: 10 } },
+                ] },
+            { type: 'group', id: 'notes', heading: messages.groups[3], items: [
+                    toggle('byNote'), toggle('overrides'),
+                    { name: messages.excluded, desc: messages.excludedDesc, control: { type: 'text', key: 'excluded' } },
+                ] },
         ];
     }
     getControlValue(key: string): unknown {
-        if (key === 'mode' || key === 'remember' || key === 'sync' || key === 'delay') {
-            return this.plugin.options[key];
-        }
+        if (Object.hasOwn(defaults, key))
+            return this.plugin.options[key as keyof Options];
     }
     setControlValue(key: string, value: unknown) {
-        const { options, save } = this.plugin;
-        if (key === 'mode' && isMode(value))
-            options.mode = value;
-        else if ((key === 'sync' || key === 'remember') && typeof value === 'boolean')
-            options[key] = value;
-        else if (key === 'delay' && typeof value === 'number' && Number.isFinite(value)) {
-            options.delay = Math.min(500, Math.max(0, Math.round(value)));
-        }
-        else
-            return;
-        save();
+        if (Object.hasOwn(defaults, key))
+            this.plugin.change(key as keyof Options, value);
     }
 }

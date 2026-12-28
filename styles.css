@@ -43,7 +43,10 @@
 }
 .view-content.dv-split {
   display: grid;
-  grid-template-columns: minmax(0, var(--dv-width, 50%)) 0 minmax(0, 1fr);
+  --dv-first: var(--dv-width, 50%);
+  --dv-edit-track: 1;
+  --dv-read-track: 3;
+  grid-template-columns: minmax(0, var(--dv-first)) 0 minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   padding: 0;
@@ -54,10 +57,10 @@
   min-height: 0;
 }
 .view-content.dv-split > .dv-editor {
-  grid-column: 1;
+  grid-column: var(--dv-edit-track);
 }
 .view-content.dv-split > .dv-preview {
-  grid-column: 3;
+  grid-column: var(--dv-read-track);
   display: block;
 }
 .view-content.dv-split > .dv-editor .cm-content > .cm-line.dv-located {
@@ -65,7 +68,47 @@
   box-shadow: -4px 0 0 var(--background-primary), -8px 0 0 var(--interactive-accent);
 }
 .dv-preview .task-list-item-checkbox {
-  cursor: default;
+  cursor: pointer;
+}
+.view-content.dv-split.dv-reversed {
+  --dv-first: var(--dv-other, 50%);
+  --dv-edit-track: 3;
+  --dv-read-track: 1;
+}
+.view-content.dv-split.dv-stacked {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, var(--dv-first)) 0 minmax(0, 1fr);
+}
+.view-content.dv-split.dv-stacked > .dv-editor {
+  grid-area: var(--dv-edit-track) / 1;
+}
+.view-content.dv-split.dv-stacked > .dv-preview {
+  grid-area: var(--dv-read-track) / 1;
+}
+.dv-preview > .markdown-preview-view {
+  font-size: var(--dv-font);
+  line-height: var(--dv-leading);
+}
+.dv-custom-width .dv-preview > .markdown-preview-view > .markdown-preview-sizer {
+  max-width: var(--dv-measure);
+}
+.dv-hide-properties .dv-preview > .markdown-preview-view > .markdown-preview-sizer > .mod-header > .metadata-container {
+  display: none;
+}
+.dv-preview .dv-current {
+  background-color: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+  box-shadow: -3px 0 0 color-mix(in srgb, var(--interactive-accent) 65%, transparent);
+}
+.dv-focus .dv-editor .cm-line:not(.cm-active):not(.dv-located) {
+  opacity: 0.55;
+}
+.dv-focus .dv-editor .cm-line:is(.cm-active, .cm-activeLine) {
+  opacity: 1;
+}
+@media (prefers-contrast: more) {
+  .dv-focus .dv-editor .cm-line {
+    opacity: 1;
+  }
 }
 .dv-split > .dv-divider {
   grid-area: 1 / 2;
@@ -115,4 +158,36 @@
 .theme-dark .dv-modes > button.dv-mode[aria-pressed=true] {
   background: var(--background-modifier-hover);
   box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+}
+.dv-split.dv-stacked > .dv-divider {
+  grid-area: 2 / 1;
+  align-self: center;
+  width: 100%;
+  height: 12px;
+  cursor: row-resize;
+}
+.dv-split.dv-stacked > .dv-divider::before {
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  width: auto;
+  height: var(--divider-width, 1px);
+}
+.dv-split.dv-stacked > .dv-divider:is(:hover, :focus-visible)::before,
+.dv-split.dv-stacked.is-dragging > .dv-divider::before {
+  height: 3px;
+}
+.dv-split.dv-stacked.is-dragging {
+  cursor: row-resize;
+}
+.dv-preview .image-embed img.dv-zoom,
+.dv-preview img.dv-zoom {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  cursor: zoom-out;
+  object-fit: contain;
+}
+.dv-preview ::highlight(dual-view-match) {
+  background-color: var(--text-highlight-bg);
+  color: var(--text-normal);
 }

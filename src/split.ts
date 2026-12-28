@@ -1,6 +1,8 @@
 import type { MarkdownView } from 'obsidian';
 import type { Messages } from './i18n';
-import { locateSource } from './locate';
+import { bindImages } from './images';
+import { bindCursor } from './cursor';
+import { locateSource, selectSource, toggleTask, type TaskBatch } from './locate';
 import { markSourceLine } from './marker';
 import { clampWidth, type Options } from './options';
 import { mountProperties, showPreview } from './properties';
@@ -11,13 +13,15 @@ export class Split {
     private readonly target: HTMLElement;
     private readonly divider: HTMLElement;
     private readonly link: ScrollLink;
+    private readonly cursor: ReturnType<typeof bindCursor>;
+    private syncOverride?: boolean;
     private readonly controller = new AbortController();
     private readonly observer: ResizeObserver;
     private readonly restorePreview: () => void;
     private readonly clearProperties?: () => void;
     private timer = 0;
     private width: number;
-    constructor(private view: MarkdownView, private options: Options, private saveWidth: (width: number) => void, width: number, messages: Messages) {
+    constructor(private view: MarkdownView, private options: Options, private saveWidth: (width: number) => void, width: number, messages: Messages, sync?: boolean) {
         const root = this.root = view.contentEl;
         const source = root.querySelector<HTMLElement>(':scope > .markdown-source-view');
         const target = this.target = view.previewMode.containerEl;
@@ -39,23 +43,58 @@ export class Split {
             },
         });
         this.localize(messages);
-        this.link = new ScrollLink(view, editor, preview, () => options.sync);
+        this.syncOverride = sync;
+        this.link = new ScrollLink(view, editor, preview, () => this.syncOverride ?? options.sync);
+        this.cursor = bindCursor(view, source, preview, options);
+        this.configure();
         this.resize(width);
         this.bindDivider();
-        const blockTask = (event: Event) => {
-            if (event.composedPath().some(node => node instanceof Element && node.classList.contains("task-list-item-checkbox"))) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
+        const file = view.file;
+        let batch: TaskBatch = {};
+        let expire = 0;
+        this.controller.signal.addEventListener('abort', () => root.win.clearTimeout(expire), { once: true });
+        const task = (event: Event) => {
+            const input = event.target;
+            const win = root.ownerDocument.defaultView;
+            if (!win || !(input instanceof win.HTMLInputElement) || !input.matches('input.task-list-item-checkbox'))
+                return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.type !== 'click' || view.file !== file || !toggleTask(view, input, batch))
+                return;
+            root.win.clearTimeout(expire);
+            expire = root.win.setTimeout(() => { batch = {}; }, 750);
+            queueMicrotask(() => {
+                if (!this.controller.signal.aborted && view.file === file)
+                    this.render(false);
+            });
+        };
+        const signal = this.controller.signal;
+        for (const name of ['click', 'pointerdown', 'mousedown', 'change']) {
+            target.addEventListener(name, task, { capture: true, signal });
+        }
+        bindImages(view, target, signal, line => {
+            const pos = { line, ch: 0 };
+            view.editor.setCursor(pos);
+            view.editor.scrollIntoView({ from: pos, to: pos });
+            view.editor.focus();
+            markSourceLine(source, line);
+        });
+        preview.addEventListener('mouseup', event => {
+            if (this.options.selection && event.button === 0 && event.detail < 2 && file === view.file)
+                selectSource(view);
+        }, { signal });
+        const locate = (event: MouseEvent) => {
+            if (file !== view.file)
+                return;
+            const line = locateSource(view, event);
+            if (line !== undefined) {
+                markSourceLine(source, line);
+                this.cursor.schedule();
             }
         };
-        for (const name of ['click', 'pointerdown', 'mousedown', 'change']) {
-            target.addEventListener(name, blockTask, { capture: true, signal: this.controller.signal });
-        }
-        preview.addEventListener('click', event => {
-            const line = locateSource(view, event);
-            if (line !== undefined)
-                markSourceLine(source, line);
-        }, { signal: this.controller.signal });
+        preview.addEventListener('click', locate, { signal });
+        preview.addEventListener('dblclick', locate, { signal, capture: true });
         this.observer = new ResizeObserver(() => this.link.followEditor());
         this.observer.observe(preview);
         this.restorePreview = showPreview(view, target);
@@ -72,9 +111,23 @@ export class Split {
         this.divider.setAttribute('aria-label', messages.width);
         this.divider.title = messages.drag;
     }
+    configure() {
+        const o = this.options;
+        this.root.classList.toggle('dv-stacked', o.stacked);
+        this.root.classList.toggle('dv-reversed', o.reversed);
+        this.root.classList.toggle('dv-focus', o.focus);
+        this.root.classList.toggle('dv-custom-width', !!o.measure);
+        this.root.classList.toggle('dv-hide-properties', o.hideProperties);
+        this.divider.setAttribute('aria-orientation', o.stacked ? 'horizontal' : 'vertical');
+        this.target.style.setProperty('--dv-font', 'calc(var(--font-text-size, 16px) * ' + o.font / 100 + ')');
+        this.target.style.setProperty('--dv-leading', o.spacing ? String(Math.max(10, o.spacing) / 10) : 'var(--line-height-normal)');
+        this.target.style.setProperty('--dv-measure', o.measure ? Math.max(30, o.measure) + 'ch' : 'var(--file-line-width)');
+        this.cursor.schedule();
+    }
     private resize(width: number) {
         this.width = clampWidth(width);
         this.root.style.setProperty('--dv-width', this.width + '%');
+        this.root.style.setProperty('--dv-other', (100 - this.width) + '%');
         this.divider.setAttribute('aria-valuenow', String(this.width));
         this.divider.setAttribute('aria-valuetext', this.width + '%');
     }
@@ -97,8 +150,11 @@ export class Split {
             if (!this.root.classList.contains('is-dragging') || !bar.hasPointerCapture(event.pointerId))
                 return;
             const rect = this.root.getBoundingClientRect();
-            if (rect.width)
-                this.resize((event.clientX - rect.left) * 100 / rect.width);
+            const size = this.options.stacked ? rect.height : rect.width;
+            if (size <= 0)
+                return;
+            const offset = this.options.stacked ? event.clientY - rect.top : event.clientX - rect.left;
+            this.resize((this.options.reversed ? size - offset : offset) * 100 / size);
         };
         bar.onpointerup = finish;
         bar.onpointercancel = finish;
@@ -106,11 +162,13 @@ export class Split {
         bar.win.addEventListener('blur', finish, { signal: this.controller.signal });
         bar.ondblclick = () => this.setWidth(50);
         bar.onkeydown = event => {
-            const step = event.shiftKey ? 10 : 2;
+            const step = (event.shiftKey ? 10 : 2) * (this.options.reversed ? -1 : 1);
             switch (event.key) {
+                case 'ArrowUp':
                 case 'ArrowLeft':
                     this.setWidth(this.width - step);
                     break;
+                case 'ArrowDown':
                 case 'ArrowRight':
                     this.setWidth(this.width + step);
                     break;
@@ -131,7 +189,10 @@ export class Split {
     }
     schedule() {
         this.root.win.clearTimeout(this.timer);
-        this.timer = this.root.win.setTimeout(() => this.render(false), this.options.delay);
+        if (!this.root.isShown())
+            return;
+        const delay = this.view.editor.lineCount() > 3000 ? Math.max(200, this.options.delay) : this.options.delay;
+        this.timer = this.root.win.setTimeout(() => this.render(false), delay);
     }
     updateTitle() {
         this.target.style.setProperty('--dv-title', JSON.stringify(this.view.file?.basename ?? ''));
@@ -146,19 +207,23 @@ export class Split {
             this.view.previewMode.set(text, fresh);
         }
         this.link.followEditor();
+        this.cursor.schedule();
     }
     close() {
         this.root.win.clearTimeout(this.timer);
         this.controller.abort();
         this.observer.disconnect();
+        this.cursor.close();
         this.clearProperties?.();
         this.restorePreview();
         this.link.close();
-        this.root.classList.remove('dv-split', 'is-dragging');
+        this.root.classList.remove('dv-split', 'is-dragging', 'dv-stacked', 'dv-reversed', 'dv-focus', 'dv-hide-properties', 'dv-custom-width');
+        this.root.style.removeProperty('--dv-other');
         this.root.style.removeProperty('--dv-width');
         this.source.classList.remove('dv-editor');
         this.target.classList.remove('dv-preview');
-        this.target.style.removeProperty('--dv-title');
+        for (const name of ['--dv-title', '--dv-font', '--dv-leading', '--dv-measure'])
+            this.target.style.removeProperty(name);
         this.divider.remove();
     }
 }

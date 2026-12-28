@@ -1,3 +1,5 @@
+import { previewWrites } from './locate';
+import { cursorUpdates } from './cursor';
 import { StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 const mark = StateEffect.define<number | null>();
@@ -6,10 +8,12 @@ class LocatedLine {
     private position: number | null = null;
     decorations = Decoration.none;
     update(update: ViewUpdate) {
+        if (update.selectionSet || update.docChanged || update.focusChanged)
+            cursorUpdates.get(update.view.dom)?.();
         let next = this.position;
         for (const transaction of update.transactions) {
             if (next !== null && transaction.docChanged) {
-                next = update.view.hasFocus
+                next = update.view.hasFocus && !previewWrites.has(update.view.dom)
                     ? null
                     : transaction.state.doc.lineAt(transaction.changes.mapPos(next, 1)).from;
             }
