@@ -1,9 +1,9 @@
 {
   "id": "dual-view",
   "name": "Dual View",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "minAppVersion": "1.15.1",
-  "description": "Edit Markdown and properties in one tab with a side-by-side preview, two-way scrolling, and click-to-source highlighting. Currently supported on macOS only.",
-  "author": "Devil",
+  "description": "Edit Markdown, tasks, and properties alongside a synchronized preview in one tab. Supports side-by-side and stacked layouts on macOS.",
+  "author": "lucifer",
   "isDesktopOnly": true
 }

@@ -1,8 +1,8 @@
 {
   "name": "obsidian-dual-view",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "private": true,
-  "author": "Devil",
+  "author": "lucifer",
   "license": "MIT",
   "scripts": {
     "build": "esbuild src/main.ts --bundle --external:obsidian --external:@codemirror/state --external:@codemirror/view --format=cjs --minify-whitespace --legal-comments=none --platform=browser --target=es2022 --outfile=main.js",
