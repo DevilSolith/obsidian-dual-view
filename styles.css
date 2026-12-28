@@ -1,0 +1,118 @@
+.dv-modes {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-inline-end: var(--size-2-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.dv-modes.dv-standalone {
+  align-self: flex-end;
+  margin: var(--size-2-2) var(--size-4-3);
+}
+.dv-modes > button.dv-mode {
+  height: 22px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: color-mix(in srgb, var(--text-normal) 65%, var(--text-muted));
+  font: var(--font-normal) var(--font-ui-smaller)/1 var(--font-interface);
+  white-space: nowrap;
+}
+.dv-modes > button.dv-mode:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.dv-modes > button.dv-mode[aria-pressed=true] {
+  color: var(--text-normal);
+  background: var(--background-primary);
+  font-weight: var(--font-semibold);
+  box-shadow: var(--input-shadow);
+}
+.dv-modes > button.dv-mode:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+.view-content.dv-split {
+  display: grid;
+  grid-template-columns: minmax(0, var(--dv-width, 50%)) 0 minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+}
+.view-content.dv-split > :is(.dv-editor, .dv-preview) {
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.view-content.dv-split > .dv-editor {
+  grid-column: 1;
+}
+.view-content.dv-split > .dv-preview {
+  grid-column: 3;
+  display: block !important;
+}
+.view-content.dv-split > .dv-editor .cm-content > .cm-line.dv-located {
+  background-color: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+  box-shadow: -4px 0 0 var(--background-primary), -8px 0 0 var(--interactive-accent);
+}
+.dv-preview .task-list-item-checkbox {
+  cursor: default;
+}
+.dv-split > .dv-divider {
+  grid-area: 1 / 2;
+  position: relative;
+  z-index: 2;
+  justify-self: center;
+  width: 12px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+.dv-split > .dv-divider::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--divider-width, 1px);
+  background: var(--background-modifier-border);
+}
+.dv-split > .dv-divider:is(:hover, :focus-visible)::before,
+.dv-split.is-dragging > .dv-divider::before {
+  width: 3px;
+  background: var(--interactive-accent);
+}
+.dv-split.is-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+.show-inline-title > .dv-split > .dv-preview > .markdown-preview-view > .markdown-preview-sizer > .mod-header:is(:empty, :has(> .dv-properties:only-child))::before {
+  content: var(--dv-title);
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--inline-title-color);
+  font-family: var(--inline-title-font);
+  font-size: var(--inline-title-size);
+  font-style: var(--inline-title-style);
+  font-weight: var(--inline-title-weight);
+  line-height: var(--inline-title-line-height);
+  margin-block-end: var(--inline-title-margin-bottom, 0.5em);
+}
+.theme-dark .dv-modes {
+  background: var(--background-primary-alt);
+}
+.theme-dark .dv-modes > button.dv-mode[aria-pressed=true] {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+}
