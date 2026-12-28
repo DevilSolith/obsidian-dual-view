@@ -79,7 +79,7 @@ export default class DualView extends Plugin {
             }
             this.registerEvent(this.app.vault.on('delete', file => this.history.move(file.path)));
             this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
-                this.history.move(oldPath, file.path);
+                this.history.move(oldPath, isExcluded(file.path, this.options.excluded) ? undefined : file.path);
                 for (const tab of this.tabs.values()) {
                     if (file === tab.file)
                         tab.updateTitle();
@@ -193,7 +193,8 @@ export default class DualView extends Plugin {
             state.width = overrides.width ?? local?.width ?? state.width;
             this.sessions.set(view.leaf, state);
             const tab = new NoteTab(view, this.options, this.save, state, this.saveSession, this.messages, (layout, manualMode, manualWidth) => {
-                if (excluded || this.app.vault.getAbstractFileByPath(file.path) !== file)
+                if (excluded || isExcluded(file.path, this.options.excluded) ||
+                    this.app.vault.getAbstractFileByPath(file.path) !== file)
                     return;
                 this.history.set(file.path, mergeLayout(layout, this.history.get(file.path), overrides, manualMode, manualWidth));
             }, overrides.sync, local?.line);
