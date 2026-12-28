@@ -23,7 +23,7 @@ try {
     ], { timeout: 30000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     if (!result.includes('<body>DV_CHECK_PASS</body>'))
         throw new Error(result.slice(-420));
-    console.log('PASS: preview visibility, title, property remount, mode cleanup, preview click, selection, focus, metadata edits and source edits');
+    console.log('PASS: task edits, image controls, source navigation, independent scrolling, layout history, properties, and editor highlights');
 }
 finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 });

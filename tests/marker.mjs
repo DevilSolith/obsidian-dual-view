@@ -1,8 +1,10 @@
+import { testInteractions } from './interactions.mjs';
 import { testPreview } from './preview.mjs';
 import { EditorView } from '@codemirror/view';
 import { locatedLine, markSourceLine } from '../src/marker';
-import { trackSection, locateSource } from '../src/locate';
+import { trackSection, locateSource, previewWrites } from '../src/locate';
 const run = async () => {
+    await testInteractions();
     await testPreview();
     const code = document.createElement('div');
     const preview = document.createElement('div');
@@ -51,9 +53,17 @@ const run = async () => {
         assertLine('second');
         cm.focus();
         assertLine('second');
+        previewWrites.add(cm.dom);
+        try {
+            cm.dispatch({ changes: { from: 0, to: 1, insert: 'M' } });
+            assertLine('second');
+        }
+        finally {
+            previewWrites.delete(cm.dom);
+        }
         cm.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' });
         assertLine(null);
-        if (cm.state.doc.toString() !== 'xmetadata\n' + original)
+        if (cm.state.doc.toString() !== 'xMetadata\n' + original)
             throw new Error('Source text changed unexpectedly');
     }
     finally {
