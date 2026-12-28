@@ -54,6 +54,16 @@ const exercisePreview = async (container) => {
         native.remove();
         await flush();
         check(title() === '"Sample"', 'Title missing after native header removal');
+        view.file = {};
+        const block = document.createElement('div');
+        header.parentElement.append(block);
+        target.style.display = 'none';
+        await flush();
+        check(!visible(), 'Previous split overrode the new note');
+        check(title() === 'none', 'Stale title after a body-only update');
+        view.file = currentFile;
+        target.style.removeProperty('display');
+        block.remove();
         const next = header.cloneNode(false);
         header.replaceWith(next);
         header = next;

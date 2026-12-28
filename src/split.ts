@@ -151,8 +151,8 @@ export class Split {
         this.root.win.clearTimeout(this.timer);
         this.controller.abort();
         this.observer.disconnect();
-        this.restorePreview();
         this.clearProperties?.();
+        this.restorePreview();
         this.link.close();
         this.root.classList.remove('dv-split', 'is-dragging');
         this.root.style.removeProperty('--dv-width');

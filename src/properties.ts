@@ -46,8 +46,10 @@ export const mountProperties = (view: MarkdownView, source: HTMLElement, preview
     };
     const titleObserver = new MutationObserver(updateTitle);
     const attach = () => {
-        if (view.getMode() !== 'source' || view.file !== file)
+        if (view.getMode() !== 'source' || view.file !== file) {
+            header?.classList.remove('dv-show-title');
             return;
+        }
         const current = sizer.querySelector<HTMLElement>(':scope > .mod-header');
         if (current !== header) {
             titleObserver.disconnect();
@@ -62,8 +64,10 @@ export const mountProperties = (view: MarkdownView, source: HTMLElement, preview
         if (panel.parentElement !== origin && panel.isConnected)
             return;
         finishPropertyEdit(panel);
-        if (view.getMode() !== 'source' || view.file !== file || header.parentElement !== sizer)
+        if (view.getMode() !== 'source' || view.file !== file || header.parentElement !== sizer) {
+            header.classList.remove('dv-show-title');
             return;
+        }
         header.append(panel);
         updateTitle();
     };
