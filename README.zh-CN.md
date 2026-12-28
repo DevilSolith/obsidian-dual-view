@@ -32,8 +32,12 @@
 
 ## 在 Mac 上安装
 
-1. 使用 GitHub Release 附带的插件安装包，或按下方说明[从源码构建](#从源码构建)。解压安装包，得到 `dual-view` 文件夹。
-2. 把整个文件夹放进笔记库的 `.obsidian/plugins/` 目录。确认 `main.js` 位于 `.obsidian/plugins/dual-view/main.js`，同级还有 `manifest.json` 和 `styles.css`。在访达中按 **⌘ ⇧ .** 可显示隐藏文件夹。
+在 Obsidian 中打开 **设置 → 第三方插件 → 浏览**，搜索 **Dual View**，依次点击 **安装** 和 **启用**。
+
+### 手动安装
+
+1. 从 [最新版本](https://github.com/DevilSolith/obsidian-dual-view/releases/latest) 下载 `main.js`、`manifest.json` 和 `styles.css`，也可以[从源码构建](#从源码构建)。
+2. 将这三个文件直接放入笔记库的 `.obsidian/plugins/dual-view/` 目录。在访达中按 **⌘ ⇧ .** 可显示隐藏文件夹。
 3. 重新加载 Obsidian，在 **设置 → 第三方插件** 中启用 **Dual View**。
 
 手动更新时，先停用插件，替换安装文件后再启用。保留原有的 `data.json` 即可沿用偏好设置。
@@ -70,7 +74,7 @@ pnpm test
 
 构建后，仓库根目录会生成 `main.js`。运行时使用 Obsidian 自带的 CodeMirror。在 macOS 执行 `pnpm run package` 打包后，`dist/dual-view.zip` 用于安装，`dist/dual-view-source.zip` 用于分发源码。如果环境变量 PATH 中已有 `tsc` 和 `esbuild`，也可以直接运行 `sh build.sh` 生成两个压缩包。
 
-[自动构建流程](./.github/workflows/build.yml) 在 macOS 上构建插件并运行浏览器回归测试，并将两个 ZIP 作为工作流产物保留 14 天。发布版本需要单独操作。
+[自动构建流程](./.github/workflows/build.yml) 在 macOS 上运行浏览器回归测试并校验两个 ZIP。压缩包在 GitHub Actions 中保留 14 天。推送版本标签后，独立任务会为 Obsidian 使用的三个文件生成 GitHub 构建来源证明。每个新版本的 Release 只附带这三个文件。
 
 ## 许可
 

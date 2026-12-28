@@ -32,8 +32,12 @@ Prefer still images? See the [light theme overview](./screenshots/split-en.png) 
 
 ## Install on macOS
 
-1. Use the plugin ZIP from a GitHub release, or [build it locally](#build-from-source). Unzip it to get the `dual-view` folder.
-2. Copy the folder into `.obsidian/plugins/` in your vault. The file `main.js` should be at `.obsidian/plugins/dual-view/main.js`, alongside `manifest.json` and `styles.css`. In Finder, press **⌘ ⇧ .** to show hidden folders.
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Dual View**, then select **Install** and **Enable**.
+
+### Manual installation
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/DevilSolith/obsidian-dual-view/releases/latest), or [build them locally](#build-from-source).
+2. Put all three files directly in `.obsidian/plugins/dual-view/` inside your vault. In Finder, press **⌘ ⇧ .** to show hidden folders.
 3. Reload Obsidian and enable **Dual View** under **Settings → Community plugins**.
 
 To update manually, disable Dual View, replace the plugin files, and enable it again. Keep `data.json` to retain your preferences.
@@ -70,7 +74,7 @@ pnpm test
 
 The build writes `main.js` at the repository root. Obsidian supplies CodeMirror at runtime. On macOS, `pnpm run package` creates `dist/dual-view.zip` for installation and `dist/dual-view-source.zip` for source distribution. If `tsc` and `esbuild` are already on your PATH, you can run `sh build.sh` directly to create both ZIPs.
 
-The [build workflow](./.github/workflows/build.yml) builds the plugin and runs the browser tests on macOS and keeps the two ZIPs as workflow artifacts for 14 days. Publishing a release is a separate step.
+The [build workflow](./.github/workflows/build.yml) runs browser tests and checks both ZIPs on macOS. The ZIPs are available as workflow artifacts for 14 days. For version tags, a separate job generates GitHub build provenance for the three files used by Obsidian. Only these files are attached to the release.
 
 ## License
 
