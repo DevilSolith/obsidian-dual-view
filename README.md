@@ -86,7 +86,7 @@ pnpm test
 
 The [build workflow](./.github/workflows/build.yml) builds `main.js` and runs browser tests with CodeMirror and simulated Obsidian views on macOS, Windows, and Ubuntu. These checks do not launch the Obsidian desktop app.
 
-To package locally, run `pnpm run package` with a POSIX shell and `zip`. Only the macOS job builds and verifies `dist/dual-view.zip` and `dist/dual-view-source.zip`. Tagged builds generate provenance attestations after all three verification jobs pass.
+To package locally, run `pnpm run package` with a POSIX shell and `zip`. The Ubuntu job builds and verifies `dist/dual-view.zip` and `dist/dual-view-source.zip`. Tagged builds generate provenance attestations and publish the GitHub Release after Ubuntu and Windows verification pass, while macOS verification runs in parallel without blocking releases.
 
 ## License
 

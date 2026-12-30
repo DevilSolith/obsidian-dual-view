@@ -86,7 +86,7 @@ pnpm test
 
 [构建流程](./.github/workflows/build.yml)在 macOS、Windows 和 Ubuntu 上构建 `main.js`，使用 CodeMirror 和模拟的 Obsidian 视图运行浏览器测试。此流程不会启动 Obsidian 桌面客户端。
 
-本地打包时需使用兼容 POSIX 的 Shell 和 `zip` 执行 `pnpm run package`。自动化流程仅在 macOS 上生成并校验 `dist/dual-view.zip` 和 `dist/dual-view-source.zip`。三个平台的验证均通过后，版本标签对应的任务才会生成来源证明。
+本地打包时需使用兼容 POSIX 的 Shell 和 `zip` 执行 `pnpm run package`。自动化流程在 Ubuntu 上生成并校验 `dist/dual-view.zip` 和 `dist/dual-view-source.zip`。Ubuntu 与 Windows 验证通过后，版本标签任务会自动生成来源证明并发布 GitHub Release，macOS 验证并行运行且不阻塞发布。
 
 ## 许可
 
