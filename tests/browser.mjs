@@ -4,13 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const browser = process.env.CHROME_PATH || ({
-    darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    win32: join(process.env.ProgramFiles || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    linux: '/usr/bin/google-chrome',
-})[process.platform];
+import { browser } from './browser.config.mjs';
 if (!browser || !existsSync(browser))
-    throw new Error('Set CHROME_PATH to a local Chrome executable');
+    throw new Error('Set CHROME_PATH to a local Chrome or Chromium executable');
 const temp = mkdtempSync(join(tmpdir(), 'Dual View check '));
 try {
     buildSync({ entryPoints: ['tests/marker.mjs'], bundle: true, platform: 'browser', outfile: join(temp, 'test.js') });
@@ -18,12 +14,13 @@ try {
     writeFileSync(page, '<!doctype html><html><head><link rel="stylesheet" href="./test.css"></head><body><script src="./test.js"></script></body></html>');
     const result = execFileSync(browser, [
         '--headless', '--no-first-run', '--disable-background-networking', '--disable-extensions',
-        '--disable-sync', '--use-mock-keychain', '--user-data-dir=' + join(temp, 'profile'),
+        '--disable-sync', ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+        '--user-data-dir=' + join(temp, 'profile'),
         '--virtual-time-budget=4000', '--dump-dom', pathToFileURL(page).href,
     ], { timeout: 30000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     if (!result.includes('<body>DV_CHECK_PASS</body>'))
         throw new Error(result.slice(-420));
-    console.log('PASS: task edits, image controls, source navigation, independent scrolling, layout history, properties, and editor highlights');
+    console.log('PASS on ' + process.platform + ': tasks, image controls, cursor navigation, scroll modes, layout history, properties, and highlights');
 }
 finally {
     rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 });

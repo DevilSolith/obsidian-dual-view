@@ -17,8 +17,12 @@ concurrency:
 
 jobs:
   verify:
-    name: Test and package on macOS
-    runs-on: macos-latest
+    name: Verify on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -49,6 +53,8 @@ jobs:
           }
           NODE
       - name: Compare builds and check archives
+        if: runner.os == 'macOS'
+        shell: bash
         run: |
           pnpm run package
           cmp main.js dist/dual-view/main.js
@@ -57,6 +63,7 @@ jobs:
           unzip -q dist/dual-view-source.zip -d "$RUNNER_TEMP/verify"
           cmp .github/workflows/build.yml "$RUNNER_TEMP/verify/obsidian-dual-view/.github/workflows/build.yml"
       - name: Keep install ZIP
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           path: dist/dual-view.zip
@@ -64,6 +71,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Keep source ZIP
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           path: dist/dual-view-source.zip

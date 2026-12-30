@@ -1,3 +1,5 @@
+import { bindCursor, cursorUpdates } from '../src/cursor';
+import { messagesFor } from '../src/i18n';
 import { bindImages } from '../src/images';
 import { columnAt, imageSource, locateSource, previewAt, selectSource, toggleTask, trackSection } from '../src/locate';
 import { LayoutHistory, mergeLayout } from '../src/layout';
@@ -9,10 +11,22 @@ const check = (ok, reason) => {
 };
 export const testInteractions = async () => {
     const defaults = parseOptions({});
+    check(defaults.delay === 450 && parseOptions(null).delay === 450, 'Default preview delay');
+    for (const delay of [0, 120, 250, 500]) {
+        const restored = parseOptions(JSON.parse(JSON.stringify(parseOptions({ delay }))));
+        check(restored.delay === delay, 'Saved preview delay changed after reload');
+    }
     check(defaults.collapse && defaults.threshold === 800 && defaults.highlight && !defaults.byNote, 'Settings migration');
+    check(!defaults.oneWay && !defaults.shiftResize, 'Preserve two-way scroll and Option/Alt drag');
+    for (const language of ['en', 'zh-CN', 'zh-TW']) {
+        const messages = messagesFor(language);
+        check(messages.syncDesc('Alt').includes('Alt') && !messages.syncDesc('Alt').includes('Option')
+            && messages.syncDesc('Option').includes('Option'), 'Wrong scroll modifier in ' + language);
+    }
     const migrated = parseOptions({ mode: 'read', sync: false, width: 44, threshold: 0, byNote: 'yes' });
     check(migrated.mode === 'read' && !migrated.sync && migrated.width === 44 && !migrated.byNote && migrated.threshold === 500, 'Invalid options');
     check(isExcluded('Notes/Templates/Work.md', '/Daily/, Notes/Templates/'), 'Excluded path');
+    check(isExcluded('Notes/模板/Work.md', 'Daily, Notes\\模板\\'), 'Windows folder separators');
     check(!isExcluded('DailyNews/Work.md', 'Daily'), 'Partial folder match');
     const overrides = noteOverrides({ 'dual-view': 'preview', 'dual-view-ratio': 30, 'dual-view-sync': false });
     check(overrides.mode === 'read' && overrides.width === 30 && overrides.sync === false, 'Frontmatter preferences');
@@ -137,13 +151,21 @@ export const testInteractions = async () => {
     image.setPointerCapture = () => { };
     const abort = new AbortController();
     let located = -1;
-    bindImages(view, preview, abort.signal, line => { located = line; });
+    const imageSettings = parseOptions({});
+    bindImages(view, preview, abort.signal, imageSettings, line => { located = line; });
     try {
         image.click();
         check(image.classList.contains('dv-zoom'), 'Expand image');
         image.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
         check(located === 0 && !image.classList.contains('dv-zoom'), 'Locate image');
-        const drag = (type, x) => image.dispatchEvent(new PointerEvent(type, { clientX: x, isPrimary: true, pointerId: 1, altKey: true, bubbles: true }));
+        const drag = (type, x, keys = { altKey: true }) => image.dispatchEvent(new PointerEvent(type, {
+            clientX: x, isPrimary: true, pointerId: 1, ...keys, bubbles: true, cancelable: true,
+        }));
+        raw = 'new line\n' + rendered;
+        drag('pointerdown', 50);
+        drag('pointerup', 90);
+        check(raw === 'new line\n' + rendered && !image.style.width, 'Stale preview resized a different line');
+        raw = rendered;
         drag('pointerdown', 50);
         drag('pointermove', 80);
         drag('pointercancel', 80);
@@ -151,6 +173,19 @@ export const testInteractions = async () => {
         drag('pointerdown', 50);
         drag('pointerup', 90);
         check(raw === '![[sample.png|160]]', 'Image width');
+        raw = rendered = '![[sample.png|120]]';
+        check(drag('pointerdown', 50, { altKey: true, ctrlKey: true }), 'Ctrl+Alt should not start a drag');
+        imageSettings.shiftResize = true;
+        const shift = { shiftKey: true };
+        check(drag('pointerdown', 50), 'Alt still captured after switching to Shift');
+        drag('pointerdown', 50, shift);
+        drag('pointermove', 95, shift);
+        check(image.style.width === '165px', 'Shift drag preview');
+        drag('pointerup', 95, {});
+        check(raw === rendered && !image.style.width, 'Releasing Shift should cancel the resize');
+        drag('pointerdown', 50, shift);
+        drag('pointerup', 85, shift);
+        check(raw === '![[sample.png|155]]', 'Shift image width');
         raw = rendered = '![caption](photo.jpg)';
         check(imageSource(view, image)?.prefix === '![caption', 'Markdown image');
         raw = rendered = 'Text ![[sample.png]]';
@@ -165,9 +200,10 @@ export const testInteractions = async () => {
     left.isShown = right.isShown = () => true;
     let next = 0;
     const pending = new Map();
+    const timers = new Map();
     const clock = new EventTarget();
-    clock.setTimeout = window.setTimeout.bind(window);
-    clock.clearTimeout = window.clearTimeout.bind(window);
+    clock.setTimeout = fn => { timers.set(++next, fn); return next; };
+    clock.clearTimeout = id => timers.delete(id);
     clock.requestAnimationFrame = fn => { pending.set(++next, fn); return next; };
     clock.cancelAnimationFrame = id => pending.delete(id);
     const flush = () => {
@@ -175,12 +211,82 @@ export const testInteractions = async () => {
             fn();
         pending.clear();
     };
+    const settle = () => {
+        const callbacks = Array.from(timers.values());
+        timers.clear();
+        for (const callback of callbacks)
+            callback();
+        flush();
+    };
     left.win = right.win = clock;
+    const editor = document.createElement('div');
+    editor.className = 'cm-editor';
+    left.append(editor);
+    right.append(sizer);
+    let line = 0;
+    const block = (index, text) => {
+        const node = document.createElement('p');
+        node.textContent = text;
+        trackSection(node, { sourcePath: 'A.md', getSectionInfo: () => ({ text: rendered, lineStart: index, lineEnd: index }) });
+        return node;
+    };
+    raw = rendered = 'first\n\nsecond';
+    const first = block(0, 'first');
+    const second = block(2, 'second');
+    sizer.replaceChildren(first, second);
+    Object.assign(view.editor, { getCursor: () => ({ line }), getSelection: () => '' });
+    const options = { ...defaults, focus: true };
+    const cursor = bindCursor(view, left, right, options);
+    const move = () => {
+        cursorUpdates.get(editor)({ docChanged: false });
+        flush();
+    };
+    const current = () => right.querySelector('.dv-current');
+    try {
+        flush();
+        check(current() === first, 'Initial preview highlight');
+        for (const char of ['a', 'b']) {
+            raw = raw.replace('\n', char + '\n');
+            move();
+            check(current() === first, 'Preview blinked while waiting for the next render');
+        }
+        rendered = raw;
+        const next = block(0, 'firstab');
+        first.replaceWith(next);
+        await Promise.resolve();
+        check(current() === next, 'Replacement block lost its highlight before paint');
+        line = 2;
+        move();
+        check(current() === second && !next.classList.contains('dv-current'), 'Highlight did not follow the cursor');
+        raw += 'c';
+        options.highlight = false;
+        move();
+        check(!current(), 'Disabled highlight survived pending edits');
+        options.highlight = true;
+        move();
+        check(!current(), 'Stale preview acquired a new highlight');
+        rendered = raw;
+        move();
+        check(current() === second, 'Highlight missing after refresh');
+        view.file = { path: 'B.md' };
+        move();
+        check(!current(), 'Highlight survived a note change');
+    }
+    finally {
+        cursor.close();
+    }
     let a = 3, b = 9;
-    const link = new ScrollLink({
+    const scrollView = {
+        file: view.file, editor: { getCursor: () => ({ line: 43 }) },
         getMode: () => 'source', currentMode: { getScroll: () => a, applyScroll: n => { a = n; } },
         previewMode: { getScroll: () => b, applyScroll: n => { b = n; } },
-    }, left, right, () => true);
+    };
+    Object.defineProperty(left, 'scrollTop', { get: () => a });
+    Object.defineProperty(right, 'scrollTop', { get: () => b });
+    let height = 1000;
+    Object.defineProperty(right, 'scrollHeight', { get: () => height });
+    const scrollSettings = parseOptions({});
+    const link = new ScrollLink(scrollView, left, right, scrollSettings);
     const wheel = (side, altKey) => {
         side.dispatchEvent(new WheelEvent('wheel', { altKey }));
         side.dispatchEvent(new Event('scroll'));
@@ -198,8 +304,67 @@ export const testInteractions = async () => {
         check(a === 3, 'Independent preview scrolling');
         wheel(right, false);
         check(a === 12, 'Reverse scroll after Option');
+        b = 23;
+        right.dispatchEvent(new Event('scroll'));
+        scrollSettings.oneWay = true;
+        flush();
+        check(a === 12, 'Pending reverse scroll survived a mode change');
+        wheel(right, false);
+        check(a === 12 && b === 23, 'Reading ahead moved the editor');
+        a = 17.5;
+        wheel(left, false);
+        check(b === 17.5, 'Fractional editor position lost in one-way mode');
+        scrollSettings.sync = false;
+        a = 19;
+        wheel(left, false);
+        check(b === 17.5, 'One-way mode overrode disabled sync');
+        link.revealCursor();
+        link.revealCursor();
+        flush();
+        check(b === 43 && a === 19 && !scrollSettings.sync, 'Manual cursor jump changed scroll preferences');
+        height += 200;
+        b = 31;
+        settle();
+        check(b === 31, 'Corrected before preview layout settled');
+        settle();
+        check(b === 43 && a === 19, 'Delayed layout lost the cursor position');
+        b = 52;
+        wheel(right, false);
+        settle();
+        check(b === 52 && a === 19, 'Correction overrode manual scrolling');
+        right.isShown = () => false;
+        check(!link.ready(), 'Hidden split should not offer cursor navigation');
+        right.isShown = () => true;
+        scrollSettings.sync = true;
+        link.revealCursor();
+        flush();
+        b = 36;
+        left.win = right.win = Object.create(clock);
+        settle();
+        check(b === 36 && !timers.size, 'Old window realigned the preview to the editor after a tab move');
+        link.revealCursor();
+        left.win = right.win = clock;
+        flush();
+        check(b === 36 && !timers.size, 'Queued jump survived a window change');
+        link.revealCursor();
+        flush();
+        check(b === 43, 'New cursor jump failed after a window change');
+        scrollSettings.sync = false;
+        b = 28;
+        link.revealCursor();
+        scrollView.file = { path: 'other.md' };
+        flush();
+        check(b === 28, 'Pending cursor jump crossed notes');
     }
     finally {
         link.close();
     }
+    const forced = new ScrollLink(scrollView, left, right, scrollSettings, true);
+    forced.followEditor();
+    flush();
+    check(b === a, 'Note-level sync override ignored');
+    forced.revealCursor();
+    forced.close();
+    flush();
+    check(b === a && timers.size === 0 && pending.size === 0, 'Jump survived split teardown');
 };
