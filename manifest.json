@@ -1,7 +1,7 @@
 {
   "id": "dual-view",
   "name": "Dual View",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "minAppVersion": "1.15.1",
   "description": "Edit Markdown, tasks, and properties alongside a synchronized preview in one tab. Choose a side-by-side or stacked layout.",
   "author": "lucifer",
