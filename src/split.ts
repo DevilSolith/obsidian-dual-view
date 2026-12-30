@@ -23,6 +23,8 @@ export class Split {
     private clock: Window;
     private timer = 0;
     private composing = false;
+    private dirty = false;
+    private pressed?: number;
     private immediate = false;
     private width: number;
     constructor(private view: MarkdownView, private options: Options, private saveWidth: (width: number) => void, width: number, messages: Messages, sync?: boolean) {
@@ -51,7 +53,7 @@ export class Split {
         this.localize(messages);
         this.link = new ScrollLink(view, editor, preview, options, sync);
         this.cursor = bindCursor(view, source, preview, options, {
-            pending: () => this.composing || !!this.timer,
+            pending: () => this.composing || this.dirty,
             changed: update => this.schedule(update),
         });
         this.configure();
@@ -77,16 +79,46 @@ export class Split {
             });
         };
         const signal = this.controller.signal;
-        source.addEventListener('compositionstart', () => {
+        const body = editor.querySelector<HTMLElement>('.cm-content');
+        body?.addEventListener('compositionstart', () => {
             this.composing = true;
             this.cancelRefresh();
             this.link.hold();
-        }, { signal, capture: true });
-        source.addEventListener('compositionend', () => {
+        }, { signal });
+        const finishComposition = () => {
+            if (!this.composing)
+                return;
             this.composing = false;
-            this.schedule();
+            if (this.dirty)
+                this.schedule();
+            else
+                this.link.resume();
+        };
+        body?.addEventListener('compositionend', finishComposition, { signal });
+        body?.addEventListener('blur', finishComposition, { signal });
+        target.addEventListener('pointerdown', event => {
+            if (!this.dirty || event.button !== 0 || this.pressed !== undefined)
+                return;
+            if (event.target === target || event.target === preview)
+                return this.render(false, false);
+            this.pressed = event.pointerId;
+            this.cancelRefresh();
         }, { signal, capture: true });
-        for (const name of ['pointerdown', 'focusin', 'wheel', 'keydown', 'click']) {
+        const release = (event?: PointerEvent) => {
+            if (this.pressed === undefined || (event && event.pointerId !== this.pressed))
+                return;
+            this.pressed = undefined;
+            if (this.dirty && !this.composing)
+                this.defer(0, false);
+        };
+        root.win.addEventListener('pointerup', release, { signal, capture: true });
+        root.win.addEventListener('pointercancel', release, { signal, capture: true });
+        root.win.addEventListener('blur', () => release(), { signal });
+        target.addEventListener('click', () => {
+            if (this.timer)
+                this.defer(0, false);
+        }, { signal, capture: true });
+        for (const name of ['focusin', 'wheel', 'keydown']) {
             target.addEventListener(name, () => {
                 if (this.timer)
                     this.render(false, false);
@@ -214,11 +246,17 @@ export class Split {
         this.timer = 0;
         this.immediate = false;
     }
+    private defer(delay: number, follow: boolean) {
+        this.clock.clearTimeout(this.timer);
+        this.clock = this.root.win;
+        this.timer = this.clock.setTimeout(() => this.render(false, follow), delay);
+    }
     schedule(update?: ViewUpdate) {
         if (this.controller.signal.aborted || this.view.file !== this.file)
             return;
+        this.dirty = true;
         this.link.hold();
-        if (this.composing || this.immediate)
+        if (this.composing || this.pressed !== undefined || this.immediate)
             return;
         if (update) {
             this.immediate = previewWrites.has(update.view.dom);
@@ -227,16 +265,14 @@ export class Split {
                     this.immediate = true;
             });
         }
-        this.clock.clearTimeout(this.timer);
-        this.clock = this.root.win;
         const delay = this.view.editor.lineCount() > 3000 ? Math.max(200, this.options.delay) : this.options.delay;
-        this.timer = this.clock.setTimeout(() => this.render(false), this.immediate ? 0 : delay);
+        this.defer(this.immediate ? 0 : delay, true);
     }
     updateTitle() {
         this.target.style.setProperty('--dv-title', JSON.stringify(this.view.file?.basename ?? ''));
     }
     revealCursor(checking: boolean) {
-        if (this.composing || !this.link.ready())
+        if (this.composing || this.pressed !== undefined || !this.link.ready())
             return false;
         if (!checking) {
             this.render(false);
@@ -245,8 +281,9 @@ export class Split {
         return true;
     }
     render(fresh: boolean, follow = true) {
-        if (this.composing || this.controller.signal.aborted || this.view.file !== this.file)
+        if (this.composing || this.pressed !== undefined || this.controller.signal.aborted || this.view.file !== this.file)
             return;
+        this.dirty = false;
         this.cancelRefresh();
         this.link.resume();
         if (fresh)

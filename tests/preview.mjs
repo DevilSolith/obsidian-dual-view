@@ -183,10 +183,48 @@ const testRefresh = () => {
         tick(0);
         check(updates === 10 && rendered === editor.getValue(), 'Saved zero delay ignored');
         settings.delay = 450;
+        const other = document.createElement('input');
+        source.append(other);
+        other.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        other.remove();
+        type('d');
+        tick(450);
+        check(updates === 11 && rendered === editor.getValue(), 'Detached non-editor input blocked preview');
+        tick(150);
+        to = 27;
+        cm.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        cm.contentDOM.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        tick(600);
+        check(to === 27 && updates === 11, 'Empty composition moved the preview');
+        cm.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        type('字');
+        cm.contentDOM.dispatchEvent(new FocusEvent('blur'));
+        tick(450);
+        check(updates === 12 && rendered === editor.getValue(), 'Missing compositionend left preview frozen');
+        cm.contentDOM.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        tick(100);
+        const button = document.createElement('button');
+        sizer.append(button);
+        let clicked = false;
+        button.onclick = () => { clicked = button.isConnected; };
+        type('e');
+        button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 }));
+        button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        tick(550);
+        check(button.isConnected && updates === 12, 'Preview replaced a pressed control');
+        clock.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7 }));
+        button.click();
+        tick(0);
+        check(clicked && updates === 13 && rendered === editor.getValue(), 'Preview did not wait for click');
+        type('f');
+        sizer.firstElementChild.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 8 }));
+        clock.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 8 }));
+        tick(0);
+        check(updates === 14 && rendered === editor.getValue(), 'Cancelled pointer left preview frozen');
         type('b');
         view.file = { path: 'other.md' };
         tick(600);
-        check(updates === 10, 'Old timer rendered a different file');
+        check(updates === 14, 'Old timer rendered a different file');
         view.file = file;
         type('c');
     }
@@ -196,7 +234,7 @@ const testRefresh = () => {
         root.remove();
     }
     tick(1000);
-    check(updates === 10 && !tasks.size, 'Refresh survived closing the split');
+    check(updates === 14 && !tasks.size, 'Refresh survived closing the split');
 };
 const exercisePreview = async (container) => {
     const source = container.querySelector('.dv-editor');
