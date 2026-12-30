@@ -4,7 +4,9 @@
 
 Edit Markdown and review the rendered note in one Obsidian tab. Both panes follow the same file. Choose a side-by-side or stacked layout.
 
-**macOS only. Requires Obsidian 1.15.1 or later.**
+**Obsidian Desktop 1.15.1 or later** · macOS, Windows, and Linux
+
+Hands-on testing on physical hardware has been limited to macOS. The automated checks target all three desktop systems. Windows and Linux still need validation in the Obsidian desktop app.
 
 ## Installation
 
@@ -14,7 +16,9 @@ For manual installation, download `main.js`, `manifest.json`, and `styles.css` f
 
 ## Navigation
 
-Scroll either pane to keep the corresponding passage in view. Hold **Option** while scrolling to compare different passages. Normal scrolling resumes synchronization.
+Scroll either pane to keep the corresponding passage in view. Hold **Option** on macOS or **Alt** on Windows and Linux while scrolling to compare different passages. Normal scrolling resumes synchronization.
+
+Turn on **Follow the editor only** under **Settings → Dual View** to read ahead in the preview without moving the editor. Run **Show cursor position in preview** from the command palette to return to the line you're editing, even when scrolling sync is off.
 
 ![Scroll the editor down and the preview up to follow the same passage.](./demos/scroll-en.gif)
 
@@ -22,13 +26,17 @@ Click a preview block to highlight its source line. The highlight persists until
 
 ![Click a preview block to highlight its source line.](./demos/locate-en.gif)
 
-Move the cursor in the editor to highlight the corresponding preview block. The preview also marks matching text in that block when the editor selects a search result. Enable **Link text selections** to select matching source text from the preview. This requires a unique match within one block.
+The current preview block stays highlighted while you type. Use **Toggle current passage highlighting** to switch it on or off, including in focus mode. The preview also marks matching text in that block when the editor selects a search result. Enable **Link text selections** to select matching source text from the preview. This requires a unique match within one block.
 
 ## Editing
 
+While you type, the preview keeps its text, scroll position, and highlight steady. It updates after a pause (450 ms by default) or as soon as you insert a line break. Choosing an input method candidate or wrapping a line on screen does not trigger an immediate update. You can still scroll manually.
+
+Adjust **Settings → Dual View → Preview delay** to change the wait. Updates preserve saved values, including the previous 120 ms default. Notes longer than 3,000 lines use a minimum delay of 200 ms for ordinary typing.
+
 - **Tasks.** Toggle standard Markdown tasks in the preview. Each change updates a single character in the editor and supports undo. Custom task states, embedded notes, and ambiguous locations are excluded.
 - **Properties.** Edit YAML or use the native Properties panel. Both views reflect the change. Set **Settings → Editor → Properties in document** to **Visible** to display the panel.
-- **Images.** Click a standalone image to expand it, double-click to locate its source, or hold **Option** and drag horizontally to adjust its Markdown width. Press **Escape** to cancel a drag. The image file remains unchanged.
+- **Images.** Click a standalone image to expand it, double-click to locate its source, or hold **Option** (macOS) or **Alt** (Windows and Linux) and drag horizontally to change its display width. If your window manager intercepts this gesture, enable **Resize images with Shift**. Press **Escape** to cancel. The image file remains unchanged.
 
 ![Edit a numeric field in YAML and a checkbox in the Properties panel.](./demos/properties-en.gif)
 
@@ -68,16 +76,17 @@ Dual View uses the native editor and renderer. Themes and plugins that alter the
 
 ## Build and test
 
-Use Node.js 24, pnpm 10.27.0, Chrome, a POSIX shell, and `zip`. Set `CHROME_PATH` if Chrome is installed in a nonstandard location.
+Use Node.js 24, pnpm 10.27.0, and Chrome or Chromium. Set `CHROME_PATH` to the browser executable if needed.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm run build
 pnpm test
-pnpm run package
 ```
 
-The build writes `main.js` to the repository root. Obsidian supplies CodeMirror at runtime. Packaging produces `dist/dual-view.zip` and `dist/dual-view-source.zip`. The [build workflow](./.github/workflows/build.yml) verifies both archives on macOS and generates provenance attestations for tagged release assets.
+The [build workflow](./.github/workflows/build.yml) builds `main.js` and runs browser tests with CodeMirror and simulated Obsidian views on macOS, Windows, and Ubuntu. These checks do not launch the Obsidian desktop app.
+
+To package locally, run `pnpm run package` with a POSIX shell and `zip`. Only the macOS job builds and verifies `dist/dual-view.zip` and `dist/dual-view-source.zip`. Tagged builds generate provenance attestations after all three verification jobs pass.
 
 ## License
 

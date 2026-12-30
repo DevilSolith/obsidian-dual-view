@@ -14,7 +14,10 @@ const clean = (file, text) => {
     return printer.printFile(source);
 };
 const files = readdirSync('src').filter(name => name.endsWith('.ts')).map(name => join('src', name));
-for (const file of [...files, 'release.mjs', 'tests/browser.mjs', 'tests/marker.mjs', 'tests/preview.mjs', 'tests/interactions.mjs']) {
+for (const file of [
+    ...files, 'release.mjs', 'eslint.config.mjs', 'eslint-baseline.mjs',
+    'tests/browser.config.mjs', 'tests/browser.mjs', 'tests/marker.mjs', 'tests/preview.mjs', 'tests/interactions.mjs',
+]) {
     const stripped = clean(file, readFileSync(file, 'utf8'));
     if (clean(file, stripped) !== stripped)
         throw new Error('Inconsistent source output in ' + file);
