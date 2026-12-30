@@ -9,7 +9,7 @@ class LocatedLine {
     decorations = Decoration.none;
     update(update: ViewUpdate) {
         if (update.selectionSet || update.docChanged || update.focusChanged)
-            cursorUpdates.get(update.view.dom)?.();
+            cursorUpdates.get(update.view.dom)?.(update);
         let next = this.position;
         for (const transaction of update.transactions) {
             if (next !== null && transaction.docChanged) {

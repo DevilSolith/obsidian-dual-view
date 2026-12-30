@@ -156,6 +156,11 @@ export class NoteTab {
         }
     }
     toggleSingle() { this.select(this.applied === 'dual' ? 'edit' : 'dual'); }
+    revealCursor(checking: boolean) {
+        if (!this.valid() || !this.split || this.switching)
+            return false;
+        return this.split.revealCursor(checking);
+    }
     private valid() {
         return !this.closed && this.view.leaf.view === this.view && this.file === this.view.file;
     }

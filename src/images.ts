@@ -1,6 +1,7 @@
 import type { MarkdownView } from 'obsidian';
 import { editFromPreview, imageSource } from './locate';
-export const bindImages = (view: MarkdownView, target: HTMLElement, signal: AbortSignal, locate: (line: number) => void) => {
+import type { Options } from './options';
+export const bindImages = (view: MarkdownView, target: HTMLElement, signal: AbortSignal, settings: Options, locate: (line: number) => void) => {
     const win = target.ownerDocument.defaultView;
     if (!win)
         return;
@@ -28,9 +29,11 @@ export const bindImages = (view: MarkdownView, target: HTMLElement, signal: Abor
             image.releasePointerCapture(id);
     };
     const options = { signal, capture: true };
+    const resizeKey = (event: MouseEvent) => !event.ctrlKey && !event.metaKey &&
+        (settings.shiftResize ? event.shiftKey && !event.altKey : event.altKey && !event.shiftKey);
     target.addEventListener('pointerdown', event => {
         const image = event.target;
-        if (!(image instanceof win.HTMLImageElement) || !event.isPrimary || event.button !== 0 || !event.altKey || file !== view.file)
+        if (!(image instanceof win.HTMLImageElement) || !event.isPrimary || event.button !== 0 || !resizeKey(event) || file !== view.file)
             return;
         const source = imageSource(view, image);
         if (!source || drag)
@@ -54,7 +57,7 @@ export const bindImages = (view: MarkdownView, target: HTMLElement, signal: Abor
         cancel();
         const source = imageSource(view, image);
         const delta = event.clientX - start;
-        if (!source || file !== view.file || source.raw !== raw || !event.altKey || Math.abs(delta) < 4)
+        if (!source || file !== view.file || source.raw !== raw || !resizeKey(event) || Math.abs(delta) < 4)
             return;
         const line = source.line;
         editFromPreview(view, line, source.prefix.length, raw.length - source.suffix.length, '|' + size(width + delta));
@@ -72,14 +75,16 @@ export const bindImages = (view: MarkdownView, target: HTMLElement, signal: Abor
     for (const name of ['click', 'dblclick'] as const) {
         target.addEventListener(name, event => {
             const image = event.target;
-            if (!(image instanceof win.HTMLImageElement) || file !== view.file || event.metaKey || event.ctrlKey || event.shiftKey)
+            if (!(image instanceof win.HTMLImageElement) || file !== view.file || event.metaKey || event.ctrlKey)
+                return;
+            if ((event.altKey || event.shiftKey) && !resizeKey(event))
                 return;
             const source = imageSource(view, image);
             if (!source)
                 return;
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (event.altKey)
+            if (resizeKey(event))
                 return;
             const wasExpanded = image === expanded;
             clear();

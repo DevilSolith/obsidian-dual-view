@@ -1,8 +1,9 @@
 import type { MarkdownView } from 'obsidian';
+import type { ViewUpdate } from '@codemirror/view';
 import type { Messages } from './i18n';
 import { bindImages } from './images';
 import { bindCursor } from './cursor';
-import { locateSource, selectSource, toggleTask, type TaskBatch } from './locate';
+import { locateSource, previewWrites, selectSource, toggleTask, type TaskBatch } from './locate';
 import { markSourceLine } from './marker';
 import { clampWidth, type Options } from './options';
 import { mountProperties, showPreview } from './properties';
@@ -14,15 +15,20 @@ export class Split {
     private readonly divider: HTMLElement;
     private readonly link: ScrollLink;
     private readonly cursor: ReturnType<typeof bindCursor>;
-    private syncOverride?: boolean;
     private readonly controller = new AbortController();
     private readonly observer: ResizeObserver;
     private readonly restorePreview: () => void;
     private readonly clearProperties?: () => void;
+    private readonly file;
+    private clock: Window;
     private timer = 0;
+    private composing = false;
+    private immediate = false;
     private width: number;
     constructor(private view: MarkdownView, private options: Options, private saveWidth: (width: number) => void, width: number, messages: Messages, sync?: boolean) {
         const root = this.root = view.contentEl;
+        this.clock = root.win;
+        const file = this.file = view.file;
         const source = root.querySelector<HTMLElement>(':scope > .markdown-source-view');
         const target = this.target = view.previewMode.containerEl;
         const editor = source?.querySelector<HTMLElement>('.cm-scroller');
@@ -43,13 +49,14 @@ export class Split {
             },
         });
         this.localize(messages);
-        this.syncOverride = sync;
-        this.link = new ScrollLink(view, editor, preview, () => this.syncOverride ?? options.sync);
-        this.cursor = bindCursor(view, source, preview, options);
+        this.link = new ScrollLink(view, editor, preview, options, sync);
+        this.cursor = bindCursor(view, source, preview, options, {
+            pending: () => this.composing || !!this.timer,
+            changed: update => this.schedule(update),
+        });
         this.configure();
         this.resize(width);
         this.bindDivider();
-        const file = view.file;
         let batch: TaskBatch = {};
         let expire = 0;
         this.controller.signal.addEventListener('abort', () => root.win.clearTimeout(expire), { once: true });
@@ -70,10 +77,25 @@ export class Split {
             });
         };
         const signal = this.controller.signal;
+        source.addEventListener('compositionstart', () => {
+            this.composing = true;
+            this.cancelRefresh();
+            this.link.hold();
+        }, { signal, capture: true });
+        source.addEventListener('compositionend', () => {
+            this.composing = false;
+            this.schedule();
+        }, { signal, capture: true });
+        for (const name of ['pointerdown', 'focusin', 'wheel', 'keydown', 'click']) {
+            target.addEventListener(name, () => {
+                if (this.timer)
+                    this.render(false, false);
+            }, { capture: true, passive: true, signal });
+        }
         for (const name of ['click', 'pointerdown', 'mousedown', 'change']) {
             target.addEventListener(name, task, { capture: true, signal });
         }
-        bindImages(view, target, signal, line => {
+        bindImages(view, target, signal, options, line => {
             const pos = { line, ch: 0 };
             view.editor.setCursor(pos);
             view.editor.scrollIntoView({ from: pos, to: pos });
@@ -187,17 +209,46 @@ export class Split {
         if (persist)
             this.saveWidth(this.width);
     }
-    schedule() {
-        this.root.win.clearTimeout(this.timer);
-        if (!this.root.isShown())
+    private cancelRefresh() {
+        this.clock.clearTimeout(this.timer);
+        this.timer = 0;
+        this.immediate = false;
+    }
+    schedule(update?: ViewUpdate) {
+        if (this.controller.signal.aborted || this.view.file !== this.file)
             return;
+        this.link.hold();
+        if (this.composing || this.immediate)
+            return;
+        if (update) {
+            this.immediate = previewWrites.has(update.view.dom);
+            update.changes.iterChanges((_from, _to, _start, _end, inserted) => {
+                if (inserted.lines > 1)
+                    this.immediate = true;
+            });
+        }
+        this.clock.clearTimeout(this.timer);
+        this.clock = this.root.win;
         const delay = this.view.editor.lineCount() > 3000 ? Math.max(200, this.options.delay) : this.options.delay;
-        this.timer = this.root.win.setTimeout(() => this.render(false), delay);
+        this.timer = this.clock.setTimeout(() => this.render(false), this.immediate ? 0 : delay);
     }
     updateTitle() {
         this.target.style.setProperty('--dv-title', JSON.stringify(this.view.file?.basename ?? ''));
     }
-    render(fresh: boolean) {
+    revealCursor(checking: boolean) {
+        if (this.composing || !this.link.ready())
+            return false;
+        if (!checking) {
+            this.render(false);
+            this.link.revealCursor();
+        }
+        return true;
+    }
+    render(fresh: boolean, follow = true) {
+        if (this.composing || this.controller.signal.aborted || this.view.file !== this.file)
+            return;
+        this.cancelRefresh();
+        this.link.resume();
         if (fresh)
             this.updateTitle();
         if (this.view.getMode() !== 'source' || !this.root.isShown())
@@ -206,11 +257,12 @@ export class Split {
         if (fresh || text !== this.view.previewMode.get()) {
             this.view.previewMode.set(text, fresh);
         }
-        this.link.followEditor();
+        if (follow)
+            this.link.followEditor();
         this.cursor.schedule();
     }
     close() {
-        this.root.win.clearTimeout(this.timer);
+        this.cancelRefresh();
         this.controller.abort();
         this.observer.disconnect();
         this.cursor.close();

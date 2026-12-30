@@ -1,4 +1,5 @@
 import type { MarkdownView } from 'obsidian';
+import type { Options } from './options';
 export class ScrollLink {
     private frame = 0;
     private release = 0;
@@ -10,10 +11,15 @@ export class ScrollLink {
         top: number;
     };
     private paused = false;
+    private holding = false;
+    private independent = false;
+    private revealLine?: number;
     private retries = 0;
     private deadline = 0;
     private readonly dispose = new AbortController();
-    constructor(private view: MarkdownView, private editor: HTMLElement, private preview: HTMLElement, private enabled: () => boolean) {
+    private readonly file;
+    constructor(private view: MarkdownView, private editor: HTMLElement, private preview: HTMLElement, private options: Options, private syncOverride?: boolean) {
+        this.file = view.file;
         this.clock = editor.win;
         const signal = this.dispose.signal;
         const release = () => { this.paused = false; };
@@ -29,10 +35,16 @@ export class ScrollLink {
                         this.cancel();
                         this.applied = undefined;
                         this.paused = true;
+                        this.independent = true;
                         return;
                     }
-                    if (name === 'keydown' && (event as KeyboardEvent).key === 'Alt')
-                        return;
+                    if (name === 'keydown') {
+                        const key = event as KeyboardEvent;
+                        if (key.isComposing || !/^(Arrow(Up|Down|Left|Right)|PageUp|PageDown|Home|End)$/.test(key.key))
+                            return;
+                    }
+                    this.holding = false;
+                    this.independent = side === preview && this.options.oneWay;
                     this.paused = false;
                     this.takeOver(side);
                 }, { signal, capture: true, passive: true });
@@ -53,12 +65,31 @@ export class ScrollLink {
         if (this.leader !== this.preview || this.clock !== this.editor.win)
             this.align(this.editor);
     }
+    hold() {
+        this.holding = true;
+        if (this.leader === this.editor)
+            this.cancel();
+    }
+    resume() {
+        this.holding = false;
+    }
+    revealCursor() {
+        this.cancel();
+        this.independent = false;
+        this.clock = this.editor.win;
+        this.revealLine = this.view.editor.getCursor().line;
+        this.start(this.editor);
+    }
+    private enabled(side: HTMLElement) {
+        return (this.syncOverride ?? this.options.sync) && (side === this.editor || !this.options.oneWay);
+    }
     private cancel() {
         this.clock.clearTimeout(this.release);
         this.clock.clearTimeout(this.check);
         this.clock.cancelAnimationFrame(this.frame);
         this.frame = this.release = this.check = 0;
         this.leader = null;
+        this.revealLine = undefined;
     }
     private releaseLater() {
         this.release = this.clock.setTimeout(() => {
@@ -67,22 +98,27 @@ export class ScrollLink {
         }, 120);
     }
     private takeOver(side: HTMLElement) {
-        if (this.leader === side && this.clock === side.win && (this.frame || this.check))
+        if (this.revealLine === undefined && this.leader === side && this.clock === side.win && (this.frame || this.check))
             return;
         this.cancel();
-        if (!this.enabled())
+        if (!this.enabled(side))
             return;
         this.clock = side.win;
         this.leader = side;
         this.releaseLater();
     }
-    private ready() {
-        return !this.dispose.signal.aborted && this.enabled() && this.view.getMode() === 'source'
+    ready() {
+        return !this.dispose.signal.aborted && this.view.file === this.file && this.view.getMode() === 'source'
             && this.editor.isShown() && this.preview.isShown();
     }
     private align(side: HTMLElement) {
-        if (this.paused || !this.enabled() || this.dispose.signal.aborted)
+        if (side === this.editor && (this.holding || this.independent))
             return;
+        if (this.revealLine !== undefined || this.paused || !this.enabled(side) || this.dispose.signal.aborted)
+            return;
+        this.start(side);
+    }
+    private start(side: HTMLElement) {
         this.retries = 0;
         this.deadline = Date.now() + 3500;
         this.queue(side);
@@ -100,13 +136,15 @@ export class ScrollLink {
             return;
         this.frame = this.clock.requestAnimationFrame(() => {
             this.frame = 0;
-            if (!this.ready())
-                return this.cancel();
             const fromEditor = side === this.editor;
+            if (this.clock !== side.win || !this.ready())
+                return this.cancel();
+            if (this.revealLine === undefined && !this.enabled(side))
+                return this.cancel();
             const from = fromEditor ? this.view.currentMode : this.view.previewMode;
             const to = fromEditor ? this.view.previewMode : this.view.currentMode;
             const target = fromEditor ? this.preview : this.editor;
-            const line = from.getScroll();
+            const line = this.revealLine ?? from.getScroll();
             if (!Number.isFinite(line) || line < 0)
                 return this.cancel();
             to.applyScroll(line);
@@ -120,13 +158,20 @@ export class ScrollLink {
     private checkAfterLayout(height: number) {
         this.check = this.clock.setTimeout(() => {
             this.check = 0;
-            if (!this.ready() || Date.now() >= this.deadline)
+            if (this.clock !== this.editor.win || !this.ready() || Date.now() >= this.deadline)
+                return this.cancel();
+            const reveal = this.revealLine !== undefined;
+            if (reveal && this.view.editor.getCursor().line !== this.revealLine)
+                return this.cancel();
+            if (!reveal && !this.enabled(this.editor))
                 return this.cancel();
             if (height !== this.preview.scrollHeight)
                 return this.checkAfterLayout(this.preview.scrollHeight);
             const atEnd = (el: HTMLElement) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
-            const drift = Math.abs(this.view.currentMode.getScroll() - this.view.previewMode.getScroll());
-            if (drift <= 1 || (atEnd(this.editor) && atEnd(this.preview)))
+            const expected = this.revealLine ?? this.view.currentMode.getScroll();
+            const actual = this.view.previewMode.getScroll();
+            const clamped = atEnd(this.preview) && (reveal ? actual <= expected : atEnd(this.editor));
+            if (Math.abs(expected - actual) <= 1 || clamped)
                 return this.cancel();
             if (++this.retries > 4)
                 return this.cancel();

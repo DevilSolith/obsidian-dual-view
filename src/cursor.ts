@@ -1,8 +1,12 @@
 import type { MarkdownView } from 'obsidian';
+import type { ViewUpdate } from '@codemirror/view';
 import type { Options } from './options';
 import { previewAt } from './locate';
-export const cursorUpdates = new WeakMap<HTMLElement, () => void>();
-export const bindCursor = (view: MarkdownView, source: HTMLElement, preview: HTMLElement, options: Options) => {
+export const cursorUpdates = new WeakMap<HTMLElement, (update: ViewUpdate) => void>();
+export const bindCursor = (view: MarkdownView, source: HTMLElement, preview: HTMLElement, options: Options, refresh?: {
+    pending: () => boolean;
+    changed: (update: ViewUpdate) => void;
+}) => {
     const editor = source.querySelector<HTMLElement>('.cm-editor');
     const sizer = preview.querySelector<HTMLElement>(':scope > .markdown-preview-sizer');
     const file = view.file;
@@ -47,11 +51,13 @@ export const bindCursor = (view: MarkdownView, source: HTMLElement, preview: HTM
         if (ranges.length)
             api.CSS.highlights.set(key, group);
     };
-    const update = () => {
-        frame = 0;
-        const active = view.getMode() === 'source' && view.file === file && source.isShown();
-        const line = active ? view.editor.getCursor().line : -1;
-        const target = line >= 0 && (options.highlight || options.focus) ? previewAt(view, preview, line) : undefined;
+    const active = () => view.getMode() === 'source' && view.file === file && source.isShown();
+    const updateHighlight = () => {
+        const enabled = options.highlight && active();
+        if (enabled && refresh?.pending())
+            return;
+        const line = enabled ? view.editor.getCursor().line : -1;
+        const target = line >= 0 ? previewAt(view, preview, line, marked) : undefined;
         clearRanges();
         if (target)
             highlightMatches(target);
@@ -60,7 +66,11 @@ export const bindCursor = (view: MarkdownView, source: HTMLElement, preview: HTM
             marked = target;
             marked?.classList.add('dv-current');
         }
-        if (typing && active && options.typewriter && view.editor.hasFocus()) {
+    };
+    const update = () => {
+        frame = 0;
+        updateHighlight();
+        if (typing && options.typewriter && active() && view.editor.hasFocus()) {
             const pos = view.editor.getCursor();
             view.editor.scrollIntoView({ from: pos, to: pos }, true);
         }
@@ -70,13 +80,21 @@ export const bindCursor = (view: MarkdownView, source: HTMLElement, preview: HTM
         if (!frame)
             frame = win.requestAnimationFrame(update);
     };
-    const moved = () => {
+    const moved = (update: ViewUpdate) => {
+        if (update.docChanged)
+            refresh?.changed(update);
         typing = true;
         schedule();
     };
     if (editor)
         cursorUpdates.set(editor, moved);
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver(() => {
+        if (!marked || preview.contains(marked))
+            return schedule();
+        updateHighlight();
+        if (!marked)
+            schedule();
+    });
     if (sizer)
         observer.observe(sizer, { childList: true });
     schedule();

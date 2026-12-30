@@ -3,7 +3,8 @@ export type Mode = typeof modes[number];
 export const isMode = (value: unknown): value is Mode => value === 'edit' || value === 'dual' || value === 'read';
 export const clampWidth = (value: number) => Math.max(20, Math.min(80, Math.round(value)));
 export const defaults = {
-    mode: 'dual' as Mode, width: 50, sync: true, delay: 120, remember: false,
+    mode: 'dual' as Mode, width: 50, sync: true, delay: 450, remember: false,
+    oneWay: false, shiftResize: false,
     highlight: true, selection: false, collapse: true, threshold: 800, stacked: false, reversed: false,
     font: 100, spacing: 0, measure: 0, hideProperties: false, focus: false, typewriter: false,
     byNote: false, overrides: false, excluded: '',
@@ -46,7 +47,7 @@ export const parseOptions = (raw: unknown): Options => {
     return result;
 };
 export const isExcluded = (path: string, list: string) => list.split(/[,\n]/).some(entry => {
-    const folder = entry.trim().replace(/^\/+|\/+$/g, '');
+    const folder = entry.trim().replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
     return !!folder && path.startsWith(folder + '/');
 });
 export const noteOverrides = (data: Record<string, unknown> | undefined): Overrides => {

@@ -1,4 +1,4 @@
-import { App, getLanguage, MarkdownView, Notice, Plugin, PluginSettingTab, type SettingDefinition, type SettingDefinitionItem, type WorkspaceLeaf } from 'obsidian';
+import { App, getLanguage, MarkdownView, Notice, Platform, Plugin, PluginSettingTab, type SettingDefinition, type SettingDefinitionItem, type WorkspaceLeaf } from 'obsidian';
 import { messagesFor } from './i18n';
 import { trackSection } from './locate';
 import { locatedLine } from './marker';
@@ -6,7 +6,7 @@ import { LayoutHistory, mergeLayout } from './layout';
 import { defaults, isExcluded, isMode, modes, noteOverrides, parseOptions, ranges, type Options } from './options';
 import { NoteTab, type TabState } from './tab';
 const historyKey = 'dual-view:layouts';
-const actions = ['reversed', 'stacked', 'sync', 'focus', 'typewriter', 'single'] as const;
+const actions = ['reversed', 'stacked', 'sync', 'highlight', 'focus', 'typewriter', 'single'] as const;
 const sessionKey = 'dual-view:tabs';
 const leafKey = (leaf: WorkspaceLeaf) => 'id' in leaf && typeof leaf.id === 'string' ? leaf.id : undefined;
 const validTab = (item: unknown): item is TabState => {
@@ -49,6 +49,7 @@ export default class DualView extends Plugin {
             if (this.stopped || messages === this.messages)
                 return;
             this.messages = messages;
+            this.removeCommand('reveal-cursor');
             for (const mode of modes)
                 this.removeCommand('switch-' + mode);
             for (const action of actions)
@@ -101,6 +102,13 @@ export default class DualView extends Plugin {
         });
     }
     private registerModeCommands() {
+        this.addCommand({
+            id: 'reveal-cursor', name: this.messages.revealCursor,
+            checkCallback: checking => {
+                const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+                return view ? this.tabs.get(view)?.revealCursor(checking) ?? false : false;
+            },
+        });
         for (const key of actions) {
             this.addCommand({
                 id: 'toggle-' + key, name: this.messages.actions[key],
@@ -267,7 +275,8 @@ class Preferences extends PluginSettingTab {
             { name: messages.remember, desc: messages.rememberDesc,
                 control: { type: 'toggle', key: 'remember' } },
             { type: 'group', id: 'navigation', heading: messages.groups[0], items: [
-                    { name: messages.sync, desc: messages.syncDesc, control: { type: 'toggle', key: 'sync' } },
+                    { name: messages.sync, desc: messages.syncDesc(Platform.isMacOS ? 'Option' : 'Alt'), control: { type: 'toggle', key: 'sync' } },
+                    toggle('oneWay'),
                     toggle('highlight'), toggle('selection'), toggle('focus'), toggle('typewriter'),
                 ] },
             { type: 'group', id: 'layout', heading: messages.groups[1], items: [
@@ -282,7 +291,7 @@ class Preferences extends PluginSettingTab {
                     },
                 ] },
             { type: 'group', id: 'preview', heading: messages.groups[2], items: [
-                    slider('font'), slider('spacing'), slider('measure'), toggle('hideProperties'),
+                    slider('font'), slider('spacing'), slider('measure'), toggle('hideProperties'), toggle('shiftResize'),
                     { name: messages.delay, desc: messages.delayDesc,
                         control: { type: 'slider', key: 'delay', min: 0, max: 500, step: 10 } },
                 ] },

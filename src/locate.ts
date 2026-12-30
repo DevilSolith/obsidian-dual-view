@@ -180,7 +180,7 @@ export const toggleTask = (view: MarkdownView, input: HTMLInputElement, batch?: 
     });
     return true;
 };
-export const previewAt = (view: MarkdownView, preview: HTMLElement, line: number) => {
+export const previewAt = (view: MarkdownView, preview: HTMLElement, line: number, marked?: HTMLElement) => {
     const sizer = preview.querySelector<HTMLElement>(':scope > .markdown-preview-sizer');
     if (!sizer || view.getMode() !== 'source')
         return;
@@ -190,15 +190,13 @@ export const previewAt = (view: MarkdownView, preview: HTMLElement, line: number
         if (!context || context.sourcePath !== view.file?.path)
             continue;
         const info = context.getSectionInfo(block as HTMLElement);
-        if (!info || info.lineStart > line || info.lineEnd < line || info.text !== text)
+        if (!info || info.lineStart > line || info.lineEnd < line)
             continue;
         const delta = line - info.lineStart;
-        if (block.classList.contains('el-table')) {
-            const row = block.querySelectorAll('tr')[delta > 0 ? delta - 1 : 0];
-            if (row)
-                return row;
-        }
-        return block.querySelector<HTMLElement>('li[data-line="' + delta + '"]') ?? block as HTMLElement;
+        const row = block.classList.contains('el-table') ? block.querySelectorAll('tr')[delta > 0 ? delta - 1 : 0] : undefined;
+        const target = row ?? block.querySelector<HTMLElement>('li[data-line="' + delta + '"]') ?? block as HTMLElement;
+        if (info.text === text || target === marked)
+            return target;
     }
 };
 export const selectSource = (view: MarkdownView) => {
